@@ -5,6 +5,7 @@
 {% block body_class %}exam-page mstep-body{% endblock %}
 
 {% block content %}
+<link rel="stylesheet" href="{% static 'assessments/css/map_tools.css' %}">
 {{ question_set.title|json_script:"map-assessment-name" }}
 <section class="mstep-exam" data-total="{{ items|length }}">
   <div class="mstep-frame">
@@ -355,6 +356,7 @@ document.addEventListener('DOMContentLoaded',()=>{
  bar.querySelector('.map-reset').addEventListener('click',()=>{
    const active=document.querySelector('.mstep-question-screen.active');
    active?.querySelectorAll('.map-option input:checked').forEach(x=>{x.checked=false;x.dispatchEvent(new Event('change',{bubbles:true}))});
+   active?.querySelector('[data-map-question]')?.dispatchEvent(new Event('map-zoom-reset'));
    active?.querySelector('[data-map-placement]')?.dispatchEvent(new Event('map-reset'));
    const arrayInput=active?.querySelector('.map-array-input');if(arrayInput)arrayInput.value='';
    update();
@@ -369,6 +371,7 @@ document.addEventListener('DOMContentLoaded',()=>{
  });
  document.querySelectorAll('[data-map-question]').forEach(box=>{
    let zoom=100;const apply=()=>{box.querySelector('.map-zoom-label').textContent=zoom+'%';box.querySelector('.map-zoom-content').style.zoom=zoom/100};
+   box.addEventListener('map-zoom-reset',()=>{zoom=100;apply()});
    box.querySelector('.map-zoom-out').addEventListener('click',()=>{zoom=Math.max(70,zoom-10);apply()});
    box.querySelector('.map-zoom-in').addEventListener('click',()=>{zoom=Math.min(150,zoom+10);apply()});
    box.querySelectorAll('.map-option input').forEach(r=>r.addEventListener('change',update));
@@ -1263,4 +1266,5 @@ document.addEventListener('DOMContentLoaded',()=>{
 })();
 </script>
 <script src="{% static 'assessments/js/value-input.js' %}"></script>
+<script src="{% static 'assessments/js/map_tools.js' %}"></script>
 {% endblock %}
