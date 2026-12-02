@@ -129,7 +129,7 @@ def teacher_set_created(request, public_id):
 
 def teacher_question_bank(request):
     questions = Question.objects.filter(
-        question_type__in=[Question.Type.MAP_ARRAY_INPUT, Question.Type.MAP_IMAGE_CHOICE, Question.Type.MAP_NUMBER_SYMBOL, Question.Type.MATHLIVE, Question.Type.MULTIPLE_CHOICE, Question.Type.MULTI_SELECT, Question.Type.YES_NO_MATRIX, Question.Type.GRID_LINE_DRAWING, Question.Type.EQUATION_BUILDER, Question.Type.NUMBER_LINE_DRAG, Question.Type.DRAG_DROP_IMAGE, Question.Type.PASSAGE_SENTENCE_SELECT, Question.Type.PASSAGE_TWO_PART, Question.Type.PASSAGE_EVENT_ORDER, Question.Type.PASSAGE_CHOICE, Question.Type.PASSAGE_MULTI]
+        question_type__in=[Question.Type.MAP_MIXED, Question.Type.MAP_PROTRACTOR, Question.Type.MAP_ARRAY_INPUT, Question.Type.MAP_IMAGE_CHOICE, Question.Type.MAP_NUMBER_SYMBOL, Question.Type.MATHLIVE, Question.Type.MULTIPLE_CHOICE, Question.Type.MULTI_SELECT, Question.Type.YES_NO_MATRIX, Question.Type.GRID_LINE_DRAWING, Question.Type.EQUATION_BUILDER, Question.Type.NUMBER_LINE_DRAG, Question.Type.DRAG_DROP_IMAGE, Question.Type.PASSAGE_SENTENCE_SELECT, Question.Type.PASSAGE_TWO_PART, Question.Type.PASSAGE_EVENT_ORDER, Question.Type.PASSAGE_CHOICE, Question.Type.PASSAGE_MULTI]
     ).prefetch_related("choices").order_by("-id")
     return render(request, "assessments/teacher_question_bank.html", {"questions": questions})
 
@@ -175,6 +175,7 @@ def _validate_mc(form, fs):
     # Yes/No Matrix uses checked = Yes and unchecked = No, so zero checked rows is valid.
     return True
 
+@transaction.atomic
 def _save_question(form, fs):
     q = form.save(commit=False)
     previous_config = dict(q.drag_config or {})
@@ -195,7 +196,14 @@ def _save_question(form, fs):
             "choices": choices,
             "correct": old_correct if old_correct else {c["id"]: default_correct[default_ids[i]] for i, c in enumerate(choices)},
         }
-    if q.question_type == Question.Type.MAP_ARRAY_INPUT:
+    if q.question_type == Question.Type.MAP_MIXED:
+        c = form.cleaned_data
+        q.drag_config = {"directions": c.get("mixed_directions") or "Use the information to answer the questions.", "description": c.get("mixed_description") or "", "image": previous_config.get("image", ""), "mixed_choices": c["parsed_mixed_choices"], "numeric_prompt": c["mixed_numeric_prompt"], "numeric_answer": c["mixed_numeric_answer"], "correct_choice": c["mixed_correct_choice"]}
+        q.correct_answer = json.dumps([str(c["mixed_correct_choice"]), str(c["mixed_numeric_answer"])])
+        q.save()
+        if c.get("mixed_image"):
+            q.drag_config["image"] = _map_upload_image(c["mixed_image"], q.pk, "mixed")
+    if q.question_type in (Question.Type.MAP_ARRAY_INPUT, Question.Type.MAP_PROTRACTOR):
         q.drag_config = {"directions": form.cleaned_data.get("map_directions") or "Use the information to answer the question.", "description": form.cleaned_data.get("map_description") or "", "image": previous_config.get("image", "")}
         q.save()
         upload = form.cleaned_data.get("map_array_image")
@@ -283,7 +291,7 @@ def teacher_question_create(request):
     return render(request, "assessments/teacher_question_form.html", {"form":form,"choice_formset":fs,"page_title":"Add New Question","submit_label":"Save Question", "map_image_fields": [(x, form["map_image_"+x.lower()]) for x in "ABCDE"]})
 
 def teacher_question_edit(request, pk):
-    q = get_object_or_404(Question, pk=pk, question_type__in=[Question.Type.MAP_ARRAY_INPUT, Question.Type.MAP_NUMBER_SYMBOL, Question.Type.MAP_IMAGE_CHOICE, Question.Type.MATHLIVE, Question.Type.MULTIPLE_CHOICE, Question.Type.MULTI_SELECT, Question.Type.YES_NO_MATRIX, Question.Type.GRID_LINE_DRAWING, Question.Type.EQUATION_BUILDER, Question.Type.NUMBER_LINE_DRAG, Question.Type.DRAG_DROP_IMAGE, Question.Type.PASSAGE_SENTENCE_SELECT, Question.Type.PASSAGE_TWO_PART, Question.Type.PASSAGE_EVENT_ORDER, Question.Type.PASSAGE_CHOICE, Question.Type.PASSAGE_MULTI])
+    q = get_object_or_404(Question, pk=pk, question_type__in=[Question.Type.MAP_MIXED, Question.Type.MAP_PROTRACTOR, Question.Type.MAP_ARRAY_INPUT, Question.Type.MAP_NUMBER_SYMBOL, Question.Type.MAP_IMAGE_CHOICE, Question.Type.MATHLIVE, Question.Type.MULTIPLE_CHOICE, Question.Type.MULTI_SELECT, Question.Type.YES_NO_MATRIX, Question.Type.GRID_LINE_DRAWING, Question.Type.EQUATION_BUILDER, Question.Type.NUMBER_LINE_DRAG, Question.Type.DRAG_DROP_IMAGE, Question.Type.PASSAGE_SENTENCE_SELECT, Question.Type.PASSAGE_TWO_PART, Question.Type.PASSAGE_EVENT_ORDER, Question.Type.PASSAGE_CHOICE, Question.Type.PASSAGE_MULTI])
     form = TeacherQuestionForm(request.POST or None, request.FILES or None, instance=q)
     fs = _choice_formset(q, request.POST if request.method == "POST" else None)
     if request.method == "POST":
@@ -299,10 +307,10 @@ def teacher_question_edit(request, pk):
                 else:
                     messages.success(request, "Question updated.")
                     return redirect("teacher_question_bank")
-    return render(request, "assessments/teacher_question_form.html", {"form":form,"choice_formset":fs,"page_title":"Edit Question","submit_label":"Save Changes","question":q, "map_image_fields": [(x, form["map_image_"+x.lower()]) for x in "ABCDE"], "map_existing_images": _map_signed_images(q) if q.question_type == Question.Type.MAP_IMAGE_CHOICE else {}, "map_array_image_url": _map_signed_array_image(q) if q.question_type == Question.Type.MAP_ARRAY_INPUT else ""})
+    return render(request, "assessments/teacher_question_form.html", {"form":form,"choice_formset":fs,"page_title":"Edit Question","submit_label":"Save Changes","question":q, "map_image_fields": [(x, form["map_image_"+x.lower()]) for x in "ABCDE"], "map_existing_images": _map_signed_images(q) if q.question_type == Question.Type.MAP_IMAGE_CHOICE else {}, "map_array_image_url": _map_signed_array_image(q) if q.question_type in (Question.Type.MAP_PROTRACTOR, Question.Type.MAP_ARRAY_INPUT, Question.Type.MAP_MIXED) else ""})
 
 def teacher_question_delete(request, pk):
-    q = get_object_or_404(Question, pk=pk, question_type__in=[Question.Type.MAP_ARRAY_INPUT, Question.Type.MAP_NUMBER_SYMBOL, Question.Type.MAP_IMAGE_CHOICE, Question.Type.MATHLIVE, Question.Type.MULTIPLE_CHOICE, Question.Type.MULTI_SELECT, Question.Type.YES_NO_MATRIX, Question.Type.GRID_LINE_DRAWING, Question.Type.EQUATION_BUILDER, Question.Type.NUMBER_LINE_DRAG, Question.Type.DRAG_DROP_IMAGE, Question.Type.PASSAGE_SENTENCE_SELECT, Question.Type.PASSAGE_TWO_PART, Question.Type.PASSAGE_EVENT_ORDER, Question.Type.PASSAGE_CHOICE, Question.Type.PASSAGE_MULTI])
+    q = get_object_or_404(Question, pk=pk, question_type__in=[Question.Type.MAP_MIXED, Question.Type.MAP_PROTRACTOR, Question.Type.MAP_ARRAY_INPUT, Question.Type.MAP_NUMBER_SYMBOL, Question.Type.MAP_IMAGE_CHOICE, Question.Type.MATHLIVE, Question.Type.MULTIPLE_CHOICE, Question.Type.MULTI_SELECT, Question.Type.YES_NO_MATRIX, Question.Type.GRID_LINE_DRAWING, Question.Type.EQUATION_BUILDER, Question.Type.NUMBER_LINE_DRAG, Question.Type.DRAG_DROP_IMAGE, Question.Type.PASSAGE_SENTENCE_SELECT, Question.Type.PASSAGE_TWO_PART, Question.Type.PASSAGE_EVENT_ORDER, Question.Type.PASSAGE_CHOICE, Question.Type.PASSAGE_MULTI])
     if request.method == "POST":
         if q.questionsetitem_set.exists() or q.answer_set.exists():
             q.is_active = False
@@ -404,7 +412,14 @@ def normalize_numeric(value):
 
 
 def answer_is_correct(question, submitted):
-    if question.question_type == Question.Type.MAP_ARRAY_INPUT:
+    if question.question_type == Question.Type.MAP_MIXED:
+        try:
+            choice, number = json.loads(submitted)
+            cfg = question.drag_config
+            return str(choice) == str(cfg["correct_choice"]) and Decimal(str(number)) == Decimal(str(cfg["numeric_answer"]))
+        except (ValueError, TypeError, InvalidOperation, KeyError):
+            return False
+    if question.question_type in (Question.Type.MAP_ARRAY_INPUT, Question.Type.MAP_PROTRACTOR):
         return submitted.strip() == question.correct_answer.strip()
     if question.question_type == Question.Type.MAP_NUMBER_SYMBOL:
         try:
@@ -480,7 +495,7 @@ def student_take_set(request, public_id):
         public_id=public_id,
     )
     items = list(question_set.items.all())
-    map_array_images = {item.question_id: _map_signed_array_image(item.question) for item in items if item.question.question_type == Question.Type.MAP_ARRAY_INPUT}
+    map_array_images = {item.question_id: _map_signed_array_image(item.question) for item in items if item.question.question_type in (Question.Type.MAP_PROTRACTOR, Question.Type.MAP_ARRAY_INPUT, Question.Type.MAP_MIXED)}
     map_images = {item.question_id if hasattr(item, "question_id") else item.question.id: _map_signed_images(item.question) for item in items if item.question.question_type == Question.Type.MAP_IMAGE_CHOICE}
 
     if request.method == "POST":

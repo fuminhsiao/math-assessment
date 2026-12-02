@@ -4,6 +4,8 @@ from django.db import models
 
 class Question(models.Model):
     class Type(models.TextChoices):
+        MAP_MIXED = "map_mixed", "MAP Mixed Question"
+        MAP_PROTRACTOR = "map_protractor", "MAP Protractor"
         MAP_ARRAY_INPUT = "map_array_input", "MAP Array Numeric Input"
         MAP_NUMBER_SYMBOL = "map_number_symbol", "MAP Number & Symbol Placement"
         MAP_IMAGE_CHOICE = "map_image_choice", "MAP Image Choice (A–E)"

@@ -62,11 +62,21 @@
       <div class="mstep-content-area">
         {% for item in items %}{% with q=item.question %}
           <section class="mstep-question-screen{% if forloop.first %} active{% endif %}" data-screen="question" data-index="{{ forloop.counter0 }}" data-question-id="{{ q.id }}" aria-hidden="{% if forloop.first %}false{% else %}true{% endif %}">
-            {% if q.question_type == 'map_image_choice' or q.question_type == 'map_number_symbol' or q.question_type == 'map_array_input' %}
-            <div class="map-question" data-map-question>
+            {% if q.question_type == 'map_image_choice' or q.question_type == 'map_number_symbol' or q.question_type == 'map_array_input' or q.question_type == 'map_mixed' or q.question_type == 'map_protractor' %}
+            <div class="map-question" data-map-question {% if q.question_type == 'map_protractor' %}data-protractor{% endif %}>
               <div class="map-tools"><button type="button" class="map-zoom-out" aria-label="Zoom out">−</button><output class="map-zoom-label">100%</output><button type="button" class="map-zoom-in" aria-label="Zoom in">+</button><span class="map-tool-separator"></span>{% for tool in "12345" %}<button type="button" class="map-tool-placeholder" title="SVG and function to be added later" aria-label="Reserved tool {{ tool }}"></button>{% endfor %}</div>
-              <div class="map-zoom-content"><div class="map-directions">{{ q.drag_config.directions|default:'Use the information to answer the question.' }}</div><div class="map-description"{% if q.question_type == 'map_array_input' and not q.drag_config.description %} style="display:none"{% endif %}>{{ q.drag_config.description }}</div>{% if q.question_type != 'map_array_input' %}<div class="map-prompt">{{ q.prompt }}</div>{% endif %}
-              {% if q.question_type == 'map_array_input' %}
+              <div class="map-zoom-content"><div class="map-directions">{{ q.drag_config.directions|default:'Use the information to answer the question.' }}</div><div class="map-description"{% if q.question_type != 'map_mixed' and not q.drag_config.description %} style="display:none"{% endif %}>{{ q.drag_config.description }}</div>{% if q.question_type != 'map_array_input' and q.question_type != 'map_mixed' and q.question_type != 'map_protractor' %}<div class="map-prompt">{{ q.prompt }}</div>{% endif %}
+              {% if q.question_type == 'map_mixed' %}
+              <div class="map-mixed" data-map-mixed>
+                <div class="map-array-image map-mixed-image">{% with url=map_array_images|map_lookup:q.id %}{% if url %}<img src="{{ url }}" alt="Problem illustration">{% else %}<div class="map-array-placeholder"></div>{% endif %}{% endwith %}</div>
+                <div class="map-prompt">{{ q.prompt }}</div>
+                <div class="map-options">{% for choice in q.drag_config.mixed_choices %}<label class="map-option"><input type="radio" name="mixed_choice_{{ q.id }}" value="{{ forloop.counter }}"><span class="map-letter" data-letter="{{ forloop.counter0 }}"></span><span class="map-answer-content">{{ choice }}</span></label>{% endfor %}</div>
+                <div class="map-prompt map-mixed-second">{{ q.drag_config.numeric_prompt }}</div><div class="map-array-answer"><input type="number" step="1" class="map-array-input" aria-label="Numeric answer" autocomplete="off"></div>
+                <input type="hidden" name="answer_{{ q.id }}" class="map-mixed-answer">
+              </div>
+              {% elif q.question_type == 'map_protractor' %}
+<div class="map-array-image map-angle-image">{% with url=map_array_images|map_lookup:q.id %}{% if url %}<img src="{{ url }}" alt="Angle to measure">{% else %}<div class="map-array-placeholder"></div>{% endif %}{% endwith %}</div><div class="map-prompt">{{ q.prompt }}</div><div class="map-array-answer"><input type="number" min="0" max="180" step="1" name="answer_{{ q.id }}" class="map-array-input" aria-label="Angle in degrees" autocomplete="off"> degrees</div>
+{% elif q.question_type == 'map_array_input' %}
               <div class="map-array-image">{% with url=map_array_images|map_lookup:q.id %}{% if url %}<img src="{{ url }}" alt="Array of objects">{% else %}<div class="map-array-placeholder" aria-label="Array image not yet uploaded"></div>{% endif %}{% endwith %}</div>
               <div class="map-prompt">{{ q.prompt }}</div><div class="map-array-answer"><input type="number" min="0" step="1" inputmode="numeric" name="answer_{{ q.id }}" class="map-array-input" aria-label="Number of objects" autocomplete="off"></div>
               {% elif q.question_type == 'map_number_symbol' %}
@@ -345,8 +355,9 @@ document.addEventListener('DOMContentLoaded',()=>{
    if(!isMap)return;
    const placement=active.querySelector('[data-map-placement]');
    let ready=false;
-   if(placement){try{const values=JSON.parse(placement.querySelector('.map-placement-answer-input').value||'[]');ready=values.length===2&&values.every(Boolean)}catch(_){}}
-   else if(active.querySelector('.map-array-input'))ready=active.querySelector('.map-array-input').value.trim()!=='';
+   if(active.querySelector("[data-map-mixed]")){const root=active.querySelector("[data-map-mixed]");const choice=root.querySelector("input[type=radio]:checked");const number=root.querySelector(".map-array-input");ready=!!choice && number.value.trim()!=="" && number.validity.valid;root.querySelector(".map-mixed-answer").value=ready?JSON.stringify([choice.value,number.value]):"";}
+   else if(placement){try{const values=JSON.parse(placement.querySelector('.map-placement-answer-input').value||'[]');ready=values.length===2&&values.every(Boolean)}catch(_){}}
+   else if(active.querySelector('.map-array-input'))ready=active.querySelector('.map-array-input').value.trim()!=='' && active.querySelector('.map-array-input').validity.valid;
    else ready=!!active.querySelector('.map-option input:checked');
    next.disabled=!ready;
    next.setAttribute('aria-disabled',String(!ready));
@@ -458,6 +469,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   function currentAnswerIsComplete() {
     if (currentIndex >= total) return true;
     const screen = questionScreens[currentIndex];
+    if(screen.querySelector("[data-map-mixed]")) return !!screen.querySelector(".map-mixed-answer").value;
     const error = screen.querySelector('.question-error');
     const hidden = screen.querySelector('input[type="hidden"][name^="answer_"]');
     const radio = screen.querySelector('input[type="radio"]:checked');
@@ -502,6 +514,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   function currentScreenHasAnswer() {
     if (currentIndex < 0 || currentIndex >= total) return false;
     const screen = questionScreens[currentIndex];
+    if(screen.querySelector("[data-map-mixed]")) return !!screen.querySelector(".map-mixed-answer").value;
 
     const numberLineDrag = screen.querySelector('[data-number-line-drag]');
     if (numberLineDrag) {
@@ -1267,4 +1280,5 @@ document.addEventListener('DOMContentLoaded',()=>{
 </script>
 <script src="{% static 'assessments/js/value-input.js' %}"></script>
 <script src="{% static 'assessments/js/map_tools.js' %}"></script>
+<script src="{% static 'assessments/js/map_protractor.js' %}"></script>
 {% endblock %}

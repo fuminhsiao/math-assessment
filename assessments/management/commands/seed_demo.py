@@ -35,6 +35,8 @@ class Command(BaseCommand):
             drag_config={"directions": "Use the array to answer the question.", "description": "", "image": ""},
         )
 
+        safe_question_create(subject=Question.Subject.MATH_MAP, question_type=Question.Type.MAP_MIXED, prompt="Which option explains the mistake Taj made?", correct_answer=json.dumps(["1", "90"]), order=104, is_active=True, drag_config={"directions":"Use the information to answer the questions.", "description":"Taj makes a mistake while solving an addition problem.", "image":"", "mixed_choices":["In step 1, he should have added 1 ten above the 4.", "In step 2, he should have added 1 hundred before the 8."], "numeric_prompt":"What is 44 + 46? Enter the answer in the box.", "correct_choice":1, "numeric_answer":90})
+
         q1 = safe_question_create(
             prompt="Enter the value of the expression: 2.3 · (4 + 12)",
             question_type=Question.Type.MATHLIVE,
@@ -242,6 +244,8 @@ Jessie smiled as she and Dad thanked the movers for their help. Then she ran and
                 }
             }
         )
+
+        safe_question_create(subject=Question.Subject.MATH_MAP, question_type=Question.Type.MAP_PROTRACTOR, prompt="What is the measure of the angle to the nearest degree? Enter the answer in the box.", correct_answer="98", order=105, is_active=True, drag_config={"directions":"Use the protractor tool to measure the angle.","description":"","image":""})
 
         # Additional questions linked to the same reading passage.
         english_items = [

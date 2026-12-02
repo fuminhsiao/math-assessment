@@ -10,6 +10,8 @@ class QuestionSetCreateForm(forms.Form):
         self.fields["questions"].queryset = Question.objects.filter(
             is_active=True,
             question_type__in=[
+                Question.Type.MAP_MIXED,
+                Question.Type.MAP_PROTRACTOR,
                 Question.Type.MAP_ARRAY_INPUT,
                 Question.Type.MAP_IMAGE_CHOICE,
                 Question.Type.MAP_NUMBER_SYMBOL,
@@ -41,6 +43,13 @@ class TeacherQuestionForm(forms.ModelForm):
         widget=forms.Textarea(attrs={"rows": 3, "placeholder": "(-2,-1); (-2,1); (2,-1); (2,1)"}),
         help_text="Separate ordered pairs with semicolons or newlines. Plain values may be comma-separated (e.g. 1,1,1,1).",
     )
+    mixed_directions = forms.CharField(required=False, initial="Use the information to answer the questions.")
+    mixed_description = forms.CharField(required=False, widget=forms.Textarea(attrs={"rows":2}))
+    mixed_image = forms.ImageField(required=False)
+    mixed_choices = forms.CharField(required=False, widget=forms.Textarea(attrs={"rows":4}))
+    mixed_numeric_prompt = forms.CharField(required=False)
+    mixed_numeric_answer = forms.IntegerField(required=False)
+    mixed_correct_choice = forms.IntegerField(required=False, min_value=1)
     map_directions = forms.CharField(label="Directions", required=False, initial="Use the information to answer the question.")
     map_description = forms.CharField(label="Description", required=False, widget=forms.Textarea(attrs={"rows":2}))
     map_array_image = forms.ImageField(label="Array image (upload in Edit)", required=False)
@@ -56,6 +65,8 @@ class TeacherQuestionForm(forms.ModelForm):
     part_a_choices = forms.CharField(label="Part A choices", required=False, widget=forms.Textarea(attrs={"rows":5,"placeholder":"One choice per line; prefix correct choice with *"}))
     part_b_choices = forms.CharField(label="Part B choices", required=False, widget=forms.Textarea(attrs={"rows":5,"placeholder":"One choice per line; prefix correct choice with *"}))
     question_type = forms.ChoiceField(label="Question Type", choices=[
+        (Question.Type.MAP_MIXED, "MAP Mixed Question"),
+        (Question.Type.MAP_PROTRACTOR, "MAP Protractor"),
         (Question.Type.MAP_ARRAY_INPUT, "MAP Array Numeric Input"),
         (Question.Type.MAP_IMAGE_CHOICE, "MAP Image Choice (A–E)"),
         (Question.Type.MAP_NUMBER_SYMBOL, "MAP Number & Symbol Placement"),
@@ -87,6 +98,9 @@ class TeacherQuestionForm(forms.ModelForm):
         if self.instance.question_type == Question.Type.DRAG_DROP_IMAGE:
             existing = cfg.get("choices") or []
             self.fields["drag_values"].initial = "; ".join(str(c.get("label", "")) for c in existing if isinstance(c, dict)) if existing else "(-2,-1); (-2,1); (2,-1); (2,1)"
+        for field, key in [("mixed_directions","directions"),("mixed_description","description"),("mixed_numeric_prompt","numeric_prompt"),("mixed_numeric_answer","numeric_answer"),("mixed_correct_choice","correct_choice")]:
+            if key in cfg: self.fields[field].initial = cfg[key]
+        self.fields["mixed_choices"].initial = "\n".join(cfg.get("mixed_choices", []))
         self.fields["map_directions"].initial = cfg.get("directions", "Use the information to answer the question.")
         self.fields["map_description"].initial = cfg.get("description", "")
         self.fields["passage_text"].initial = cfg.get("passage", "")
@@ -125,7 +139,15 @@ class TeacherQuestionForm(forms.ModelForm):
             if len(labels) != 4:
                 self.add_error("drag_values", "Enter exactly four draggable values for the four quadrants.")
             cleaned["parsed_drag_values"] = labels
-        if cleaned.get("question_type") == Question.Type.MAP_ARRAY_INPUT:
+        if cleaned.get("question_type") == Question.Type.MAP_MIXED:
+            choices = [x.strip() for x in (cleaned.get("mixed_choices") or "").splitlines() if x.strip()]
+            if cleaned.get("subject") != Question.Subject.MATH_MAP: self.add_error("subject", "Select Math (MAP).")
+            if not 1 <= len(choices) <= 26: self.add_error("mixed_choices", "Enter 1–26 choices.")
+            if not 1 <= (cleaned.get("mixed_correct_choice") or 0) <= len(choices): self.add_error("mixed_correct_choice", "Enter the correct choice number.")
+            for field in ("mixed_numeric_prompt", "mixed_numeric_answer"):
+                if cleaned.get(field) in (None, ""): self.add_error(field, "Required.")
+            cleaned["parsed_mixed_choices"] = choices
+        if cleaned.get("question_type") in (Question.Type.MAP_ARRAY_INPUT, Question.Type.MAP_PROTRACTOR):
             if cleaned.get("subject") != Question.Subject.MATH_MAP:
                 self.add_error("subject", "Array Numeric Input must use Math (MAP).")
             if not (cleaned.get("correct_answer") or "").strip().isdigit():
