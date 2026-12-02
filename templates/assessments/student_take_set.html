@@ -341,6 +341,15 @@
 
 {% block scripts %}
 <script>
+function mapAnswerIsComplete(screen){
+   const placement=screen.querySelector('[data-map-placement]');
+   let ready=false;
+   if(screen.querySelector("[data-map-mixed]")){const root=screen.querySelector("[data-map-mixed]");const choice=root.querySelector("input[type=radio]:checked");const number=root.querySelector(".map-array-input");ready=!!choice && number.value.trim()!=="" && number.validity.valid;root.querySelector(".map-mixed-answer").value=ready?JSON.stringify([choice.value,number.value]):"";}
+   else if(placement){try{const values=JSON.parse(placement.querySelector('.map-placement-answer-input').value||'[]');ready=values.length===2&&values.every(Boolean)}catch(_){}}
+   else if(screen.querySelector('.map-array-input'))ready=screen.querySelector('.map-array-input').value.trim()!=='' && screen.querySelector('.map-array-input').validity.valid;
+   else ready=!!screen.querySelector('.map-option input:checked');
+   return ready;
+}
 document.addEventListener('DOMContentLoaded',()=>{
  const frame=document.querySelector('.mstep-frame');
  const bar=document.createElement('div');bar.className='map-bottom-bar';
@@ -352,13 +361,9 @@ document.addEventListener('DOMContentLoaded',()=>{
    const active=document.querySelector('.mstep-question-screen.active');
    const isMap=!!active?.querySelector('[data-map-question]');
    document.body.classList.toggle('map-active',isMap);
-   if(!isMap)return;
-   const placement=active.querySelector('[data-map-placement]');
-   let ready=false;
-   if(active.querySelector("[data-map-mixed]")){const root=active.querySelector("[data-map-mixed]");const choice=root.querySelector("input[type=radio]:checked");const number=root.querySelector(".map-array-input");ready=!!choice && number.value.trim()!=="" && number.validity.valid;root.querySelector(".map-mixed-answer").value=ready?JSON.stringify([choice.value,number.value]):"";}
-   else if(placement){try{const values=JSON.parse(placement.querySelector('.map-placement-answer-input').value||'[]');ready=values.length===2&&values.every(Boolean)}catch(_){}}
-   else if(active.querySelector('.map-array-input'))ready=active.querySelector('.map-array-input').value.trim()!=='' && active.querySelector('.map-array-input').validity.valid;
-   else ready=!!active.querySelector('.map-option input:checked');
+   if(!isMap){next.disabled=true;return;}
+   const ready=mapAnswerIsComplete(active);
+   document.dispatchEvent(new Event('assessment-answer-update'));
    next.disabled=!ready;
    next.setAttribute('aria-disabled',String(!ready));
  }
@@ -377,7 +382,7 @@ document.addEventListener('DOMContentLoaded',()=>{
    if(new URLSearchParams(window.location.search).has('teacher_preview')){
      window.parent.postMessage({type:'map-teacher-next'},window.location.origin);
    }else{
-     document.getElementById('next-button').click();
+     document.dispatchEvent(new Event('assessment-next'));
    }
  });
  document.querySelectorAll('[data-map-question]').forEach(box=>{
@@ -469,7 +474,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   function currentAnswerIsComplete() {
     if (currentIndex >= total) return true;
     const screen = questionScreens[currentIndex];
-    if(screen.querySelector("[data-map-mixed]")) return !!screen.querySelector(".map-mixed-answer").value;
+    if(screen.querySelector("[data-map-question]")) return mapAnswerIsComplete(screen);
     const error = screen.querySelector('.question-error');
     const hidden = screen.querySelector('input[type="hidden"][name^="answer_"]');
     const radio = screen.querySelector('input[type="radio"]:checked');
@@ -514,7 +519,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   function currentScreenHasAnswer() {
     if (currentIndex < 0 || currentIndex >= total) return false;
     const screen = questionScreens[currentIndex];
-    if(screen.querySelector("[data-map-mixed]")) return !!screen.querySelector(".map-mixed-answer").value;
+    if(screen.querySelector("[data-map-question]")) return mapAnswerIsComplete(screen);
 
     const numberLineDrag = screen.querySelector('[data-number-line-drag]');
     if (numberLineDrag) {
@@ -563,7 +568,7 @@ document.addEventListener('DOMContentLoaded',()=>{
 
   function updateNavigationState() {
     if (!nextButton) return;
-    const answered = currentScreenHasAnswer();
+    const answered = currentIndex < total && currentAnswerIsComplete();
 
     // The Next button is genuinely disabled until this question has an answer.
     nextButton.disabled = !answered;
@@ -797,12 +802,15 @@ document.addEventListener('DOMContentLoaded',()=>{
     widget.querySelector('[data-grid-action="redo"]').addEventListener('click',()=>{if(!redoStack.length)return;const item=redoStack.pop();if(Array.isArray(item))lines=item;else lines.push(item);start=null;render()});
   });
 
-  nextButton.addEventListener('click', () => {
+  function advanceQuestion() {
     if (!started || currentIndex >= total) return;
     if (!currentAnswerIsComplete()) return;
     if (currentIndex === total - 1) showConfirmation();
     else showQuestion(currentIndex + 1);
-  });
+  }
+  nextButton.addEventListener('click', advanceQuestion);
+  document.addEventListener('assessment-next', advanceQuestion);
+  document.addEventListener('assessment-answer-update', updateNavigationState);
 
   backButton.addEventListener('click', () => {
     if (!started) return;
